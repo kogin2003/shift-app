@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>スケジュール作成</title>
+    <style>
+        :root { --primary: #007bff; --success: #28a745; --danger: #dc3545; --bg: #f0f2f5; }
+        body { font-family: -apple-system, sans-serif; background: var(--bg); margin: 0; padding: 15px; overflow-y: auto; }
+        .container { max-width: 500px; margin: 0 auto; background: white; padding: 20px; border-radius: 15px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+        h2 { text-align: center; font-size: 1.1rem; margin: 0; }
+        .header-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+        .date-inputs { display: flex; gap: 10px; margin-bottom: 15px; }
+        .date-inputs div { flex: 1; }
+        label { font-size: 0.75rem; color: #666; display: block; margin-bottom: 4px; }
+        input[type="date"], input[type="text"] { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px; font-size: 16px; box-sizing: border-box; }
+        .main-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 15px; }
+        button { padding: 12px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; transition: 0.2s; }
+        button:active { opacity: 0.6; }
+        .btn-blue { background: var(--primary); color: white; }
+        .btn-outline { background: white; border: 1.5px solid var(--primary); color: var(--primary); }
+        .btn-green { background: var(--success); color: white; width: 100%; font-size: 1.1rem; margin-top: 20px; }
+        .table-area { margin-top: 10px; border: 1px solid #eee; border-radius: 8px; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+        th { background: #f8f9fa; padding: 12px 10px; border-bottom: 2px solid #eee; }
+        td { border-bottom: 1px solid #eee; padding: 10px 5px; text-align: center; }
+        .btn-sm { padding: 6px 12px; font-size: 0.8rem; margin: 0 2px; border-radius: 6px; border: 1px solid #ddd; background: white; }
+        .btn-off { color: var(--danger); border-color: var(--danger); }
+        textarea { width: 100%; margin-top: 15px; border-radius: 8px; border: 1px solid #ccc; padding: 10px; box-sizing: border-box; font-size: 0.9rem; background: #fafafa; }
+        #settingsArea { display: none; background: #f9f9f9; padding: 15px; border-radius: 10px; margin-bottom: 15px; border: 1px dashed var(--primary); }
+        .setting-row { display: flex; align-items: center; margin-bottom: 8px; font-size: 0.85rem; }
+        .setting-row label { width: 60px; margin-bottom: 0; }
+    </style>
+</head>
+<body onload="startup()">
+
+<div class="container">
+    <div class="header-row">
+        <h2>📅 スケジュール生成</h2>
+        <button onclick="toggleSettings()" style="padding:5px 10px; font-size:0.7rem; background:#666; color:white;">⚙️ 設定</button>
+    </div>
+
+    <div id="settingsArea">
+        <p style="font-size: 0.8rem; font-weight: bold; margin-top: 0;">曜日ごとの時間設定</p>
+        <div id="settingsList"></div>
+        <button class="btn-blue" onclick="saveSettingsOnly()" style="width:100%; margin-top:10px; padding:8px;">設定を保存</button>
+    </div>
+    
+    <div class="date-inputs">
+        <div><label>開始日</label><input type="date" id="startDate"></div>
+        <div><label>終了日</label><input type="date" id="endDate"></div>
+    </div>
+
+    <div class="main-btns">
+        <button class="btn-blue" onclick="initSchedule()">期間更新</button>
+        <button class="btn-outline" onclick="setAllDefault()">全デフォルト</button>
+    </div>
+
+    <div class="table-area">
+        <table>
+            <thead><tr><th>日付</th><th>時間</th><th>操作</th></tr></thead>
+            <tbody id="scheduleBody"></tbody>
+        </table>
+    </div>
+
+    <button class="btn-green" onclick="generateOutput()">生成 ＆ コピー</button>
+    <textarea id="outputText" rows="8" placeholder="ここに結果が出ます" readonly></textarea>
+</div>
+
+<script>
+    const dayNames = ["日", "月", "火", "水", "木", "金", "土"];
+    let defaultHours = { 0: "9-22", 1: "9-22", 2: "13-17", 3: "9-22", 4: "9-17", 5: "13-22", 6: "9-20" };
+
+    function startup() {
+        loadSettings();
+        setInitialDates();
+        initSchedule();
+    }
+
+    function loadSettings() {
+        try {
+            const saved = localStorage.getItem('shiftDefaultSettings');
+            if (saved) { defaultHours = JSON.parse(saved); }
+        } catch(e) {}
+        
+        const list = document.getElementById('settingsList');
+        list.innerHTML = '';
+        for (let i = 0; i < 7; i++) {
+            list.innerHTML += `<div class="setting-row">
+                <label>${dayNames[i]}曜</label>
+                <input type="text" id="def-${i}" value="${defaultHours[i]}">
+            </div>`;
+        }
+    }
+
+    // 表をリセットせずに、裏側のデフォルト設定値だけを更新する関数
+    function saveSettingsOnly() {
+        for (let i = 0; i < 7; i++) {
+            defaultHours[i] = document.getElementById(`def-${i}`).value;
+        }
+        try {
+            localStorage.setItem('shiftDefaultSettings', JSON.stringify(defaultHours));
+            alert("設定を保存しました。現在の入力内容はそのままです。");
+        } catch(e) { 
+            alert("保存に失敗しました。"); 
+        }
+        toggleSettings();
+    }
+
+    function toggleSettings() {
+        const area = document.getElementById('settingsArea');
+        area.style.display = (area.style.display === 'block') ? 'none' : 'block';
+    }
+
+    function setInitialDates() {
+        const today = new Date();
+        let targetYear = today.getFullYear();
+        let targetMonth = today.getMonth() + 1; // 翌月
+        if (targetMonth > 11) { targetYear++; targetMonth = 0; }
+
+        let startDay, endDay;
+        if (today.getDate() <= 15) {
+            startDay = 1; endDay = 15;
+        } else {
+            startDay = 16;
+            endDay = new Date(targetYear, targetMonth + 1, 0).getDate();
+        }
+
+        const fmt = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        document.getElementById('startDate').value = fmt(targetYear, targetMonth + 1, startDay);
+        document.getElementById('endDate').value = fmt(targetYear, targetMonth + 1, endDay);
+    }
+
+    let scheduleData = [];
+
+    function initSchedule() {
+        const startVal = document.getElementById('startDate').value.split('-');
+        const endVal = document.getElementById('endDate').value.split('-');
+        if(!startVal[0] || !endVal[0]) return;
+
+        let current = new Date(startVal[0], startVal[1] - 1, startVal[2]);
+        const end = new Date(endVal[0], endVal[1] - 1, endVal[2]);
+        const tbody = document.getElementById('scheduleBody');
+        tbody.innerHTML = '';
+        scheduleData = [];
+
+        let index = 0;
+        while (current <= end) {
+            const d = new Date(current);
+            const dayOfWeek = d.getDay();
+            const dateStr = `${d.getMonth() + 1}/${d.getDate()}（${dayNames[dayOfWeek]}）`;
+            const item = { dateLabel: dateStr, hours: defaultHours[dayOfWeek], dayOfWeek: dayOfWeek };
+            scheduleData.push(item);
+            
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${dateStr}</td>
+                <td><input type="text" value="${item.hours}" oninput="updateData(${index}, this.value)"></td>
+                <td>
+                    <button class="btn-sm" onclick="updateRow(${index}, 'def')">戻</button>
+                    <button class="btn-sm btn-off" onclick="updateRow(${index}, 'オフ')">休</button>
+                </td>
+            `;
+            tbody.appendChild(tr);
+            current.setDate(current.getDate() + 1);
+            index++;
+        }
+    }
+
+    function updateData(index, val) { scheduleData[index].hours = val; }
+    
+    function updateRow(index, type) {
+        const val = (type === 'def') ? defaultHours[scheduleData[index].dayOfWeek] : 'オフ';
+        scheduleData[index].hours = val;
+        document.querySelectorAll('#scheduleBody input')[index].value = val;
+    }
+    
+    function setAllDefault() { scheduleData.forEach((_, i) => updateRow(i, 'def')); }
+
+    async function generateOutput() {
+        const result = scheduleData.map(item => `${item.dateLabel}${item.hours}`).join('\n');
+        document.getElementById('outputText').value = result;
+        try {
+            await navigator.clipboard.writeText(result);
+            alert("コピーしました！");
+        } catch (err) {
+            const area = document.getElementById('outputText');
+            area.select(); document.execCommand('copy');
+            alert("生成完了（コピーボタンが反応しない場合は結果を長押ししてください）");
+        }
+    }
+</script>
+</body>
+</html>
